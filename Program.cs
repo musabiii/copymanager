@@ -1,6 +1,10 @@
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -22,10 +26,17 @@ internal sealed class Program : Application
     private bool loaded, listenerRegistered, hotkeyRegistered, capturing, pasting, exiting;
     private nint pasteTarget;
     private DateTime lastStorageNotice;
+    private static readonly HttpClient updateClient = new();
+    private readonly UpdateService updates = new(updateClient);
+    private readonly string settingsDirectory;
+    private DispatcherTimer? updateTimer;
+    private bool checkingUpdates;
+    private Version? announcedUpdate;
     private Program(string directory)
     {
         history = new History(directory);
         favorites = new History(Path.Combine(directory, "Favorites"), keepEntries: true);
+        settingsDirectory = Path.GetDirectoryName(Path.GetFullPath(directory)) ?? directory;
     }
 
     [STAThread]
@@ -54,6 +65,7 @@ internal sealed class Program : Application
         window.FavoriteRequested += SetFavorite;
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Открыть историю", null, (_, _) => Dispatcher.InvokeAsync(() => Open(0)));
+        menu.Items.Add("Проверить обновления…", null, (_, _) => Dispatcher.InvokeAsync(() => CheckForUpdates(manual: true)));
         menu.Items.Add("Выход", null, (_, _) => Dispatcher.InvokeAsync(ExitFromTray));
         using var iconData = typeof(Program).Assembly.GetManifestResourceStream("CopyManager.TrayIcon")
             ?? throw new InvalidOperationException("The CopyManager icon is missing.");
@@ -96,6 +108,71 @@ internal sealed class Program : Application
         loaded = true;
         if (listenerRegistered && !exiting && lastClipboardSequence != Native.GetClipboardSequenceNumber())
             Capture();
+        updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        updateTimer.Tick += (_, _) =>
+        {
+            updateTimer.Interval = TimeSpan.FromHours(24);
+            CheckForUpdates(manual: false);
+        };
+        updateTimer.Start();
+    }
+
+    private async void CheckForUpdates(bool manual)
+    {
+        if (checkingUpdates || exiting)
+            return;
+        checkingUpdates = true;
+        try
+        {
+            var source = UpdateService.GetSource(settingsDirectory, AppContext.BaseDirectory);
+            if (source is null)
+            {
+                if (manual)
+                    Notice("Источник обновлений не настроен.");
+                return;
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            var available = await updates.CheckAsync(source, UpdateService.InstalledVersion, timeout.Token);
+            if (exiting)
+                return;
+            if (available is null)
+            {
+                if (manual)
+                    Notice(source.IsFile ? "В локальном источнике нет более новой версии." : "Установлена последняя версия.");
+            }
+            else if (!manual)
+            {
+                if (announcedUpdate != available.Version)
+                {
+                    announcedUpdate = available.Version;
+                    Notice($"Доступна версия {available.Version}. Откройте «Проверить обновления» в меню CopyManager.");
+                }
+            }
+            else
+            {
+                var location = available.Destination.IsFile ? "папку с релизом" : "страницу релиза";
+                if (MessageBox.Show($"Доступна версия {available.Version}. Открыть {location}?",
+                        "CopyManager", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+                {
+                    var destination = available.Destination;
+                    Process.Start(new ProcessStartInfo(destination.IsFile ? destination.LocalPath : destination.AbsoluteUri)
+                    {
+                        UseShellExecute = true
+                    });
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or
+            JsonException or HttpRequestException or OperationCanceledException or Win32Exception)
+        {
+            if (manual && !exiting)
+                Notice("Не удалось проверить обновления. Проверьте источник и подключение.");
+        }
+        finally
+        {
+            checkingUpdates = false;
+        }
     }
 
     private nint OnMessage(nint handle, int message, nint wParam, nint lParam, ref bool handled)
@@ -305,6 +382,7 @@ internal sealed class Program : Application
 
     protected override void OnExit(ExitEventArgs args)
     {
+        updateTimer?.Stop();
         if (hotkeyRegistered)
             Native.UnregisterHotKey(messages.Handle, Native.HotkeyId);
         if (listenerRegistered)

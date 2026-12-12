@@ -1,0 +1,63 @@
+name: Release CopyManager
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: copymanager-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Check release version
+        id: version
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content CopyManager.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Invalid release version.' }
+          "number=$version" >> $env:GITHUB_OUTPUT
+          $PSNativeCommandUseErrorActionPreference = $false
+          $lookup = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" --silent 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            'publish=false' >> $env:GITHUB_OUTPUT
+          }
+          elseif (($lookup | Out-String) -match 'HTTP 404\b') {
+            'publish=true' >> $env:GITHUB_OUTPUT
+          }
+          else {
+            throw "Could not check the existing release: $lookup"
+          }
+
+      - name: Build installer
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        run: ./installer/Build-Release.ps1 -Repository $env:GITHUB_REPOSITORY
+
+      - name: Publish release
+        if: steps.version.outputs.publish == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          $version = $env:VERSION
+          $directory = "artifacts/releases/v$version"
+          gh release create "v$version" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
+            --title "CopyManager $version" --generate-notes --latest `
+            "$directory/CopyManager-$version-win-x64-Setup.exe" "$directory/release.json" "$directory/SHA256SUMS.txt"
