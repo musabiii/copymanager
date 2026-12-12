@@ -33,16 +33,13 @@ jobs:
           $version = ([xml](Get-Content CopyManager.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
           if ($version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { throw 'Invalid release version.' }
           "number=$version" >> $env:GITHUB_OUTPUT
-          $PSNativeCommandUseErrorActionPreference = $false
-          $lookup = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/v$version" --silent 2>&1
-          if ($LASTEXITCODE -eq 0) {
+          $tags = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name')
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list existing releases.' }
+          if ($tags -ccontains "v$version") {
             'publish=false' >> $env:GITHUB_OUTPUT
           }
-          elseif (($lookup | Out-String) -match 'HTTP 404\b') {
-            'publish=true' >> $env:GITHUB_OUTPUT
-          }
           else {
-            throw "Could not check the existing release: $lookup"
+            'publish=true' >> $env:GITHUB_OUTPUT
           }
 
       - name: Build installer
