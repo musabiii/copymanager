@@ -57,4 +57,4 @@ jobs:
           $directory = "artifacts/releases/v$version"
           gh release create "v$version" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA `
             --title "CopyManager $version" --generate-notes --latest `
-            "$directory/CopyManager-$version-win-x64-Setup.exe" "$directory/release.json" "$directory/SHA256SUMS.txt"
+            "$directory/CopyManager-win-x64-Setup.exe" "$directory/release.json" "$directory/SHA256SUMS.txt"

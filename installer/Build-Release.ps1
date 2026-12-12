@@ -41,10 +41,11 @@ try {
     $manifestPath = Join-Path $publish 'release.json'
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Compress), $utf8)
 
-    & $InnoCompiler "/DAppVersion=$version" "/DPublishDir=$publish" "/O$staging" (Join-Path $PSScriptRoot 'CopyManager.iss')
+    $installerBaseName = if ($Repository) { 'CopyManager-win-x64-Setup' } else { "CopyManager-$version-win-x64-Setup" }
+    & $InnoCompiler "/DAppVersion=$version" "/DPublishDir=$publish" "/O$staging" "/F$installerBaseName" (Join-Path $PSScriptRoot 'CopyManager.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
-    $installerName = "CopyManager-$version-win-x64-Setup.exe"
+    $installerName = "$installerBaseName.exe"
     $installer = Join-Path $staging $installerName
     $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
     $checksum = Join-Path $staging 'SHA256SUMS.txt'
