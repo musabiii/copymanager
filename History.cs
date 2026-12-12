@@ -16,8 +16,10 @@ internal enum HistoryKind { Text, Image, NamedImage, Files }
 
 internal sealed class HistoryEntry
 {
+    private byte[]? payload;
     internal string? FilePath { get; set; }
-    internal byte[] Payload { get; }
+    internal byte[] Payload => payload ?? File.ReadAllBytes(FilePath!);
+    internal int PayloadLength { get; }
     internal HistoryKind Kind { get; }
     internal int ImageOffset { get; }
     internal string[]? Files { get; }
@@ -41,7 +43,8 @@ internal sealed class HistoryEntry
 
     internal HistoryEntry(byte[] payload, HistoryKind kind, DateTime created)
     {
-        Payload = payload;
+        this.payload = payload;
+        PayloadLength = payload.Length;
         Kind = kind;
         Created = created;
         Hash = Convert.ToHexString(SHA256.HashData(payload));
@@ -86,6 +89,8 @@ internal sealed class HistoryEntry
         }
     }
 
+    internal void ReleaseSavedPayload() => payload = null;
+
     internal bool Matches(string query) =>
         Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
         Details.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -107,7 +112,7 @@ internal sealed class HistoryEntry
     }
 }
 
-internal sealed class History(string directory)
+internal sealed class History(string directory, bool keepEntries = false)
 {
     internal const int MaxEntryBytes = 24 * 1024 * 1024;
     internal const int MaxTextBytes = 2 * 1024 * 1024;
@@ -117,6 +122,8 @@ internal sealed class History(string directory)
     private readonly List<HistoryEntry> entries = [];
 
     internal HistoryEntry[] Snapshot() => entries.ToArray();
+
+    internal bool Contains(HistoryEntry entry) => Find(entry) is not null;
 
     internal void Load()
     {
@@ -150,7 +157,7 @@ internal sealed class History(string directory)
                 _ => MaxTextBytes
             };
             var size = new FileInfo(path).Length;
-            if (entries.Count == MaxEntries || totalBytes + size > MaxTotalBytes ||
+            if ((!keepEntries && (entries.Count == MaxEntries || totalBytes + size > MaxTotalBytes)) ||
                 size <= 0 || size > limit || known.Contains((name[20..], kind.Value)))
             {
                 File.Delete(path);
@@ -164,6 +171,8 @@ internal sealed class History(string directory)
                     continue;
 
                 entry.FilePath = path;
+                if (keepEntries)
+                    entry.ReleaseSavedPayload();
                 known.Add((entry.Hash, kind.Value));
                 entries.Add(entry);
                 totalBytes += size;
@@ -182,7 +191,7 @@ internal sealed class History(string directory)
         if (entries.Count > 0 && now <= entries[0].Created)
             now = entries[0].Created.AddTicks(1);
         var entry = new HistoryEntry(payload, kind, now);
-        var previous = entries.Find(item => item.Kind == kind && item.Hash == entry.Hash);
+        var previous = Find(entry);
         var saved = true;
         try
         {
@@ -203,6 +212,8 @@ internal sealed class History(string directory)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (keepEntries)
+                return false;
             saved = false;
         }
 
@@ -216,12 +227,18 @@ internal sealed class History(string directory)
         }
 
         entries.Insert(0, entry);
-        long totalBytes = entries.Sum(item => (long)item.Payload.Length);
+        if (keepEntries)
+        {
+            entry.ReleaseSavedPayload();
+            return saved;
+        }
+
+        long totalBytes = entries.Sum(item => (long)item.PayloadLength);
         while (entries.Count > MaxEntries || totalBytes > MaxTotalBytes)
         {
             var oldest = entries[^1];
             saved &= DeleteFile(oldest);
-            totalBytes -= oldest.Payload.Length;
+            totalBytes -= oldest.PayloadLength;
             entries.RemoveAt(entries.Count - 1);
         }
         return saved;
@@ -229,7 +246,7 @@ internal sealed class History(string directory)
 
     internal bool Remove(HistoryEntry entry)
     {
-        var current = entries.Find(item => item.Kind == entry.Kind && item.Hash == entry.Hash);
+        var current = Find(entry);
         if (current is null)
             return true;
         if (!DeleteFile(current))
@@ -237,6 +254,9 @@ internal sealed class History(string directory)
         entries.Remove(current);
         return true;
     }
+
+    private HistoryEntry? Find(HistoryEntry entry) =>
+        entries.Find(item => item.Kind == entry.Kind && item.Hash == entry.Hash);
 
     private static bool DeleteFile(HistoryEntry entry)
     {

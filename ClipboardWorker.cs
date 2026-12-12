@@ -149,9 +149,10 @@ internal sealed class ClipboardWorker : IDisposable
         }
         else
         {
-            data.SetImage(ImageCodec.DecodePng(entry.Payload, offset: entry.ImageOffset));
-            data.SetData(Png, new MemoryStream(entry.Payload, entry.ImageOffset,
-                entry.Payload.Length - entry.ImageOffset, writable: false), false);
+            var payload = entry.Payload;
+            data.SetImage(ImageCodec.DecodePng(payload, offset: entry.ImageOffset));
+            data.SetData(Png, new MemoryStream(payload, entry.ImageOffset,
+                payload.Length - entry.ImageOffset, writable: false), false);
         }
         data.SetData(OwnFormat, new MemoryStream(new byte[] { 1 }), false);
         return data;

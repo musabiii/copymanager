@@ -40,6 +40,34 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="HistoryTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Tab" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                                CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="#E5F0EC"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Tab" Property="Background" Value="#D6EEE7"/>
+                                <Setter Property="Foreground" Value="#192D29"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0,0,0,1"/>
@@ -92,6 +120,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
             <Grid Margin="0,0,0,4">
                 <Grid.ColumnDefinitions>
@@ -128,7 +157,18 @@
                 <Button Grid.Column="2" Width="24" Margin="4,0,0,0" Padding="0" Background="Transparent"
                         Content="×" FontSize="16" AutomationProperties.Name="Закрыть" ToolTip="Закрыть (Esc)" Click="OnDismiss"/>
             </Grid>
-            <Grid Grid.Row="1">
+            <DockPanel Grid.Row="1" Margin="0,0,0,4">
+                <Button x:Name="FavoriteButton" DockPanel.Dock="Right" Content="☆" Width="26" Height="24" Padding="0"
+                        Foreground="{StaticResource Accent}" FontSize="16" IsEnabled="False"
+                        AutomationProperties.Name="Добавить в избранное" Click="OnToggleFavorite"/>
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="HistoryTab" Style="{StaticResource HistoryTab}" GroupName="HistoryView"
+                                 Content="История" IsChecked="True" Checked="OnTabChanged"/>
+                    <RadioButton x:Name="FavoritesTab" Style="{StaticResource HistoryTab}" GroupName="HistoryView"
+                                 Content="Избранное" Margin="2,0,0,0" Checked="OnTabChanged"/>
+                </StackPanel>
+            </DockPanel>
+            <Grid Grid.Row="2">
                 <ListBox x:Name="Entries" MaxHeight="189" Padding="0" Background="Transparent" BorderThickness="0"
                          AutomationProperties.Name="Записи истории" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -249,11 +289,11 @@
                 <TextBlock x:Name="Empty" Foreground="{StaticResource Muted}" Margin="4,8"
                            TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
-            <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
+            <Border Grid.Row="3" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0"
                     Padding="2,3,2,0" Margin="0,3,0,0">
                 <DockPanel>
                     <TextBlock x:Name="Count" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" FontSize="10"/>
-                    <TextBlock Text="↑ ↓ выбор  ·  Shift+Del удалить" Foreground="{StaticResource Muted}" FontSize="10"/>
+                    <TextBlock x:Name="Shortcuts" Text="↑ ↓ выбор  ·  Shift+Del удалить" Foreground="{StaticResource Muted}" FontSize="10"/>
                 </DockPanel>
             </Border>
         </Grid>

@@ -13,6 +13,7 @@ namespace CopyManager;
 internal sealed class Program : Application
 {
     private readonly History history;
+    private readonly History favorites;
     private ClipboardWorker worker = null!;
     private HistoryWindow window = null!;
     private Forms.NotifyIcon tray = null!;
@@ -21,7 +22,11 @@ internal sealed class Program : Application
     private bool loaded, listenerRegistered, hotkeyRegistered, capturing, pasting, exiting;
     private nint pasteTarget;
     private DateTime lastStorageNotice;
-    private Program(string directory) => history = new History(directory);
+    private Program(string directory)
+    {
+        history = new History(directory);
+        favorites = new History(Path.Combine(directory, "Favorites"), keepEntries: true);
+    }
 
     [STAThread]
     private static void Main()
@@ -46,6 +51,7 @@ internal sealed class Program : Application
         window = new HistoryWindow();
         window.PasteRequested += Paste;
         window.RemoveRequested += Remove;
+        window.FavoriteRequested += SetFavorite;
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Открыть историю", null, (_, _) => Dispatcher.InvokeAsync(() => Open(0)));
         menu.Items.Add("Выход", null, (_, _) => Dispatcher.InvokeAsync(ExitFromTray));
@@ -77,19 +83,16 @@ internal sealed class Program : Application
             Notice("Ctrl+D недоступно. Историю можно открыть через значок в трее.");
         }
 
-        try
+        var startup = await worker.Run(() =>
         {
-            window.Update(await worker.Run(() =>
-            {
-                history.Load();
-                return history.Snapshot();
-            }));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            window.Update(await worker.Run(history.Snapshot));
+            var loadedHistory = LoadStore(history);
+            var loadedFavorites = LoadStore(favorites);
+            return (History: history.Snapshot(), Favorites: favorites.Snapshot(), Saved: loadedHistory && loadedFavorites);
+        });
+        window.Update(startup.History);
+        window.UpdateFavorites(startup.Favorites);
+        if (!startup.Saved)
             StorageNotice();
-        }
         loaded = true;
         if (listenerRegistered && !exiting && lastClipboardSequence != Native.GetClipboardSequenceNumber())
             Capture();
@@ -229,14 +232,55 @@ internal sealed class Program : Application
         }
     }
 
-    private async void Remove(HistoryEntry entry)
+    private static bool LoadStore(History store)
+    {
+        try
+        {
+            store.Load();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private async void Remove(HistoryEntry entry, bool fromFavorites)
     {
         if (exiting)
             return;
+        if (fromFavorites)
+        {
+            SetFavorite(entry, false);
+            return;
+        }
         var result = await worker.Run(() => (Removed: history.Remove(entry), Entries: history.Snapshot()));
         window.Update(result.Entries);
         if (!result.Removed && !exiting)
             Notice("Не удалось удалить запись с диска.");
+    }
+
+    private async void SetFavorite(HistoryEntry entry, bool keep)
+    {
+        if (exiting)
+            return;
+        try
+        {
+            var result = await worker.Run(() =>
+            {
+                var saved = keep ? favorites.Contains(entry) || favorites.Add(entry.Payload, entry.Kind) :
+                    favorites.Remove(entry);
+                return (Saved: saved, Entries: favorites.Snapshot());
+            });
+            window.UpdateFavorites(result.Entries);
+            if (!result.Saved && !exiting)
+                Notice(keep ? "Не удалось сохранить запись в избранном." : "Не удалось удалить запись из избранного.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!exiting)
+                Notice("Не удалось прочитать запись для избранного.");
+        }
     }
 
     private void StorageNotice()
