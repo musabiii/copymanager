@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="CopyManager сохраняет историю буфера обмена Windows. Откройте её сочетанием Ctrl+D и найдите текст, картинку или файлы.">
+  <link rel="icon" type="image/png" href="icon.png">
+  <title>CopyManager — история буфера обмена для Windows</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f7f8f2;
+      --ink: #172a22;
+      --muted: #4a6056;
+      --accent: #006451;
+      --line: #cbd9ce;
+      --mist: #e4efe5;
+      --display: Georgia, "Times New Roman", serif;
+      --body: "Segoe UI", Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 20px; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--body); }
+    img { display: block; max-width: 100%; height: auto; }
+    a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: .24em; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1, h2 { font-family: var(--display); font-weight: 400; line-height: 1.05; letter-spacing: -.042em; }
+    h1 { font-size: clamp(2.35rem, 5.1vw, 4.45rem); }
+    h2 { font-size: clamp(2rem, 4vw, 3.35rem); }
+    h3 { font-size: 1.08rem; line-height: 1.35; }
+    .wrap { width: min(1120px, calc(100% - 72px)); margin-inline: auto; }
+    .site-head { border-bottom: 1px solid var(--line); }
+    .head-inner, .foot-inner { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .head-inner { min-height: 76px; }
+    .brand { display: inline-flex; min-height: 44px; align-items: center; gap: 10px; color: var(--ink); font-size: 1.1rem; font-weight: 700; text-decoration: none; }
+    .brand img { width: 32px; }
+    .navigation { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(12px, 3vw, 32px); }
+    .navigation a, footer a { display: inline-flex; min-height: 44px; align-items: center; color: var(--ink); font-size: .9rem; }
+    .hero { display: grid; grid-template-columns: minmax(0, .89fr) minmax(0, 1fr); align-items: center; gap: clamp(28px, 6vw, 76px); padding-block: 74px 64px; }
+    .platform { margin-bottom: 18px; color: var(--accent); font-size: .78rem; font-weight: 700; letter-spacing: .075em; text-transform: uppercase; }
+    .lead { max-width: 41ch; margin-top: 24px; color: var(--muted); font-size: clamp(1.05rem, 1.5vw, 1.2rem); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 27px; }
+    .button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 19px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font-weight: 650; text-decoration: none; }
+    .button:hover { background: #004a3c; }
+    .quiet-link { display: inline-flex; align-items: center; min-height: 44px; font-size: .92rem; }
+    .keyline { display: flex; gap: 10px; align-items: center; margin-top: 24px; color: var(--muted); font-size: .87rem; }
+    kbd { display: inline-block; padding: 2px 8px; border: 1px solid #9bb9a8; border-bottom-width: 2px; border-radius: 4px; background: #fff; color: var(--ink); font: 600 .85rem/1.45 var(--body); white-space: nowrap; }
+
+    .preview { min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+    .view-options { position: relative; display: grid; grid-template-columns: 1fr 1fr; min-width: 0; margin: 0; padding: 0; border: 0; }
+    .view-options input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+    .view-options label { display: flex; align-items: center; justify-content: center; min-height: 48px; border-bottom: 1px solid var(--line); background: #fff; color: var(--muted); cursor: pointer; font-size: .92rem; font-weight: 600; }
+    .view-options label:hover { background: #eff5ef; }
+    .view-options input:checked + label { background: var(--mist); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
+    .view-options input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: -4px; }
+    .view-options label[for="favorites"] { border-left: 1px solid var(--line); }
+    .view-stage {
+      grid-column: 1 / -1;
+      display: grid;
+      min-height: 370px;
+      padding: clamp(16px, 3.3vw, 42px);
+      place-items: center;
+      background: radial-gradient(circle at 1px 1px, #b4cabb 1px, transparent 1.4px) 0 0 / 19px 19px, #edf5ec;
+    }
+    .view-stage figure { width: min(100%, 440px); }
+    .view-stage img { width: 100%; border: 1px solid #aebfb4; border-radius: 5px; box-shadow: 0 14px 28px #203b2825; }
+    .view-stage .favorite-view { display: none; }
+    #favorites:checked ~ .view-stage .history-view { display: none; }
+    #favorites:checked ~ .view-stage .favorite-view { display: block; }
+
+    .highlights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-block: 1px solid var(--line); }
+    .highlights article { padding: 27px 24px 29px; }
+    .highlights article:first-of-type { padding-left: 0; }
+    .highlights article + article { border-left: 1px solid var(--line); }
+    .highlights p, .install p { margin-top: 8px; color: var(--muted); font-size: .96rem; }
+    .install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 46px; padding-block: 70px; }
+    .install .quiet-link { margin-top: 12px; }
+    .steps { display: grid; gap: 0; margin: 0; padding-left: 25px; }
+    .steps li { padding: 0 0 15px 9px; }
+    .steps li + li { padding-top: 15px; border-top: 1px solid var(--line); }
+    .steps li:last-child { padding-bottom: 0; }
+    .steps li::marker { color: var(--accent); font-weight: 650; }
+    footer { border-top: 1px solid var(--line); }
+    .foot-inner { min-height: 66px; color: var(--muted); font-size: .9rem; }
+
+    @media (max-width: 850px) {
+      .hero { grid-template-columns: 1fr; gap: 30px; padding-block: 48px 45px; }
+      .hero h1 { max-width: 15ch; }
+      .view-stage { min-height: 0; aspect-ratio: 1.3; }
+      .install { gap: 25px; padding-block: 45px; }
+    }
+
+    @media (max-width: 570px) {
+      .wrap { width: calc(100% - 36px); }
+      .head-inner { min-height: 64px; }
+      .navigation { gap: 10px; }
+      .navigation a { font-size: .82rem; }
+      .navigation .nav-install { display: none; }
+      .hero { padding-block-start: 35px; }
+      .highlights, .install { grid-template-columns: 1fr; }
+      .highlights article { padding: 18px 0; }
+      .highlights article + article { border-left: 0; border-top: 1px solid var(--line); }
+      .foot-inner { flex-wrap: wrap; gap: 0 12px; padding-block: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-head" id="top">
+    <div class="wrap head-inner">
+      <a class="brand" href="#top"><img src="icon.png" width="48" height="48" alt="">CopyManager</a>
+      <nav class="navigation" aria-label="Навигация по странице">
+        <a class="nav-install" href="#install">Установка</a>
+        <a href="https://github.com/musabiii/copymanager">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="content">
+    <section class="hero" aria-labelledby="headline">
+      <div>
+        <p class="platform">Приложение для Windows</p>
+        <h1 id="headline">История буфера обмена</h1>
+        <p class="lead">Находите текст, картинки и группы файлов, которые уже копировали. Сохраняйте нужные записи в избранном.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/musabiii/copymanager/releases/latest">Скачать для Windows</a>
+          <a class="quiet-link" href="#install">Как установить</a>
+        </div>
+        <p class="keyline"><kbd>Ctrl + D</kbd> открывает историю поверх приложения</p>
+      </div>
+
+      <div class="preview">
+        <fieldset class="view-options" aria-label="Скриншоты CopyManager">
+          <input type="radio" name="preview" id="history" checked>
+          <label for="history">История</label>
+          <input type="radio" name="preview" id="favorites">
+          <label for="favorites">Избранное</label>
+          <div class="view-stage">
+            <figure class="history-view">
+              <img src="history.png" width="440" height="351" alt="Окно истории CopyManager с поиском, текстом, изображением и группой из трёх файлов">
+            </figure>
+            <figure class="favorite-view">
+              <img src="favorites.png" width="440" height="183" alt="Вкладка «Избранное» с сохранёнными изображением и шаблоном письма">
+            </figure>
+          </div>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="highlights" aria-label="Возможности CopyManager">
+      <article>
+        <h3>Поиск по истории</h3>
+        <p>Печатайте сразу после открытия. Выберите запись стрелками и нажмите Enter, чтобы вставить её.</p>
+      </article>
+      <article>
+        <h3>Записи надолго</h3>
+        <p>Отметьте запись звёздочкой. Она останется в избранном, даже когда обычная история заполнится.</p>
+      </article>
+      <article>
+        <h3>Несколько файлов вместе</h3>
+        <p>Группа занимает одну строку. Наведите курсор, чтобы увидеть имена файлов и вставить весь набор.</p>
+      </article>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Установка</h2>
+        <p>Установщик для Windows x64 включает .NET.</p>
+        <a class="quiet-link" href="https://github.com/musabiii/copymanager/releases">Все версии и изменения</a>
+      </div>
+      <ol class="steps">
+        <li><h3>Откройте последний релиз</h3><p>Скачайте файл с окончанием <code>-win-x64-Setup.exe</code>.</p></li>
+        <li><h3>Выберите параметры установки</h3><p>Автозапуск при входе в Windows и ярлык на рабочем столе включены по умолчанию.</p></li>
+        <li><h3>Откройте историю</h3><p>Скопируйте что-нибудь, нажмите <kbd>Ctrl + D</kbd> и выберите нужную запись.</p></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <span>CopyManager для Windows</span>
+      <a href="https://github.com/musabiii/copymanager/issues">Сообщить о проблеме</a>
+    </div>
+  </footer>
+</body>
+</html>
