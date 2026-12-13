@@ -5,7 +5,7 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
         WindowStartupLocation="CenterScreen" Background="#F8FAF9"
         FontFamily="Segoe UI" FontSize="12" Foreground="#192D29" UseLayoutRounding="True"
-        PreviewKeyDown="OnKeyDown" Deactivated="OnDeactivated">
+        PreviewKeyDown="OnKeyDown" PreviewGotKeyboardFocus="OnPreviewGotKeyboardFocus" Deactivated="OnDeactivated">
     <Window.Resources>
         <SolidColorBrush x:Key="Muted" Color="#526762"/>
         <SolidColorBrush x:Key="Accent" Color="#087465"/>
@@ -128,7 +128,8 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Border Height="26" Background="#FFFFFF" CornerRadius="4" BorderThickness="1">
+                <Border Height="26" Background="#FFFFFF" CornerRadius="4" BorderThickness="1"
+                        PreviewMouseLeftButtonDown="OnSearchClick">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
@@ -173,7 +174,8 @@
                          AutomationProperties.Name="Записи истории" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          ScrollViewer.VerticalScrollBarVisibility="Auto"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                         MouseDoubleClick="OnDoubleClick" SelectionChanged="OnSelectionChanged">
+                         PreviewMouseLeftButtonDown="OnListClick" MouseDoubleClick="OnDoubleClick"
+                         SelectionChanged="OnSelectionChanged">
                     <ListBox.Resources>
                         <Style x:Key="ScrollPage" TargetType="RepeatButton">
                             <Setter Property="Focusable" Value="False"/>

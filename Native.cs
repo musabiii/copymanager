@@ -7,7 +7,15 @@ internal static class Native
 {
     internal const int HotkeyMessage = 0x0312;
     internal const int ClipboardMessage = 0x031D;
+    internal const int MouseActivateMessage = 0x0021;
+    internal const int MouseDoNotActivate = 3;
     internal const int HotkeyId = 1;
+    internal const uint NoRepeat = 0x4000;
+    internal const uint ModShift = 0x0004;
+    internal const uint ModControl = 0x0002;
+    private const uint ForegroundEvent = 3;
+    private const int ExtendedStyleIndex = -20;
+    private const int NoActivateStyle = 0x08000000;
     private const ushort Control = 0x11;
     private const ushort V = 0x56;
     private const uint KeyUp = 2;
@@ -33,6 +41,30 @@ internal static class Native
 
     [DllImport("user32.dll")]
     internal static extern bool SetForegroundWindow(nint window);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint window, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(nint window, int index, int style);
+
+    internal static void SetPassiveWindow(nint window, bool passive)
+    {
+        var style = GetWindowLong(window, ExtendedStyleIndex);
+        SetWindowLong(window, ExtendedStyleIndex, passive ? style | NoActivateStyle : style & ~NoActivateStyle);
+    }
+
+    internal delegate void WinEventCallback(nint hook, uint type, nint window, int objectId, int childId, uint threadId, uint time);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWinEventHook(uint eventMin, uint eventMax, nint module, WinEventCallback callback,
+        uint processId, uint threadId, uint flags);
+
+    [DllImport("user32.dll")]
+    internal static extern bool UnhookWinEvent(nint hook);
+
+    internal static nint WatchForeground(WinEventCallback callback) =>
+        SetWinEventHook(ForegroundEvent, ForegroundEvent, 0, callback, 0, 0, 0);
 
     [DllImport("user32.dll")]
     internal static extern bool IsWindow(nint window);

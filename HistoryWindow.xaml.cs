@@ -4,7 +4,9 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 
 namespace CopyManager;
 
@@ -14,6 +16,8 @@ public partial class HistoryWindow : Window
     private HistoryEntry[] favorites = [];
     private HashSet<(HistoryKind Kind, string Hash)> favoriteKeys = [];
     private bool loading = true;
+    private bool keepTargetFocus;
+    private nint windowHandle;
     internal event Action<HistoryEntry>? PasteRequested;
     internal event Action<HistoryEntry, bool>? RemoveRequested;
     internal event Action<HistoryEntry, bool>? FavoriteRequested;
@@ -40,12 +44,58 @@ public partial class HistoryWindow : Window
 
     internal void Open(bool canPaste)
     {
+        SetKeepTargetFocus(canPaste);
+        ShowActivated = !keepTargetFocus;
         Search.Clear();
         PasteButton.Content = canPaste ? "Вставить  ↵" : "Скопировать  ↵";
         Filter(keepSelection: false);
         Show();
-        Activate();
-        Search.Focus();
+        if (!keepTargetFocus)
+        {
+            Activate();
+            Search.Focus();
+        }
+    }
+
+    protected override void OnSourceInitialized(EventArgs args)
+    {
+        base.OnSourceInitialized(args);
+        var source = (HwndSource)PresentationSource.FromVisual(this)!;
+        windowHandle = source.Handle;
+        Native.SetPassiveWindow(windowHandle, keepTargetFocus);
+        source.AddHook(OnNativeMessage);
+    }
+
+    private void SetKeepTargetFocus(bool keep)
+    {
+        keepTargetFocus = keep;
+        if (windowHandle != 0)
+            Native.SetPassiveWindow(windowHandle, keep);
+    }
+
+    private nint OnNativeMessage(nint handle, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message != Native.MouseActivateMessage || !keepTargetFocus)
+            return 0;
+        handled = true;
+        return Native.MouseDoNotActivate;
+    }
+
+    private void OnPreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs args)
+    {
+        if (keepTargetFocus)
+            args.Handled = true;
+    }
+
+    private void OnSearchClick(object sender, MouseButtonEventArgs args)
+    {
+        if (!keepTargetFocus)
+            return;
+        SetKeepTargetFocus(false);
+        if (Activate())
+            Search.Focus();
+        else
+            SetKeepTargetFocus(true);
     }
 
     private void Filter(bool keepSelection)
@@ -103,31 +153,51 @@ public partial class HistoryWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs args)
     {
-        if (args.Key == Key.Escape)
+        if (args.Key != Key.Enter || Keyboard.FocusedElement is not ButtonBase)
+            args.Handled = HandleNavigation(args.Key, Keyboard.Modifiers);
+    }
+
+    internal bool HandleNavigation(Key key, ModifierKeys modifiers)
+    {
+        if (key == Key.Escape)
             Hide();
-        else if (args.Key == Key.Enter && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.ButtonBase)
+        else if (key == Key.Enter)
             RequestPaste();
-        else if (args.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.Shift)
+        else if (key == Key.Delete && modifiers == ModifierKeys.Shift)
         {
             if (Entries.SelectedItem is HistoryEntry entry)
                 RemoveRequested?.Invoke(entry, FavoritesTab.IsChecked == true);
         }
-        else if (args.Key is Key.Up or Key.Down && Entries.Items.Count > 0)
+        else if (key is Key.Up or Key.Down && Entries.Items.Count > 0)
         {
-            var delta = args.Key == Key.Up ? -1 : 1;
+            var delta = key == Key.Up ? -1 : 1;
             Entries.SelectedIndex = Math.Clamp(Entries.SelectedIndex + delta, 0, Entries.Items.Count - 1);
             Entries.ScrollIntoView(Entries.SelectedItem);
         }
         else
+            return false;
+
+        return true;
+    }
+
+    private void OnListClick(object sender, MouseButtonEventArgs args)
+    {
+        if (!keepTargetFocus || EntryFrom(args) is not { } entry)
             return;
 
+        Entries.SelectedItem = entry;
         args.Handled = true;
+        if (args.ClickCount == 2)
+            PasteRequested?.Invoke(entry);
     }
+
+    private HistoryEntry? EntryFrom(MouseButtonEventArgs args) =>
+        args.OriginalSource is DependencyObject source &&
+        ItemsControl.ContainerFromElement(Entries, source) is ListBoxItem row ? row.DataContext as HistoryEntry : null;
 
     private void OnDoubleClick(object sender, MouseButtonEventArgs args)
     {
-        if (args.ChangedButton == MouseButton.Left && args.OriginalSource is DependencyObject source &&
-            ItemsControl.ContainerFromElement(Entries, source) is ListBoxItem { DataContext: HistoryEntry entry })
+        if (!keepTargetFocus && args.ChangedButton == MouseButton.Left && EntryFrom(args) is { } entry)
             PasteRequested?.Invoke(entry);
     }
 

@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -25,6 +26,14 @@ internal sealed class Program : Application
     private uint lastClipboardSequence;
     private bool loaded, listenerRegistered, hotkeyRegistered, capturing, pasting, exiting;
     private nint pasteTarget;
+    private nint foregroundHook;
+    private bool pickerKeysRegistered;
+    private readonly Native.WinEventCallback foregroundChanged;
+    private static readonly (Key Key, uint Modifiers)[] pickerKeys =
+    [
+        (Key.Up, 0), (Key.Down, 0), (Key.Enter, Native.NoRepeat),
+        (Key.Escape, Native.NoRepeat), (Key.Delete, Native.NoRepeat | Native.ModShift)
+    ];
     private DateTime lastStorageNotice;
     private static readonly HttpClient updateClient = new();
     private readonly UpdateService updates = new(updateClient);
@@ -37,6 +46,7 @@ internal sealed class Program : Application
         history = new History(directory);
         favorites = new History(Path.Combine(directory, "Favorites"), keepEntries: true);
         settingsDirectory = Path.GetDirectoryName(Path.GetFullPath(directory)) ?? directory;
+        foregroundChanged = OnForegroundChanged;
     }
 
     [STAThread]
@@ -63,6 +73,12 @@ internal sealed class Program : Application
         window.PasteRequested += Paste;
         window.RemoveRequested += Remove;
         window.FavoriteRequested += SetFavorite;
+        window.Activated += (_, _) => ReleasePickerKeys();
+        window.IsVisibleChanged += (_, _) =>
+        {
+            if (!window.IsVisible)
+                StopWatchingPicker();
+        };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Открыть историю", null, (_, _) => Dispatcher.InvokeAsync(() => Open(0)));
         menu.Items.Add("Проверить обновления…", null, (_, _) => Dispatcher.InvokeAsync(() => CheckForUpdates(manual: true)));
@@ -86,7 +102,7 @@ internal sealed class Program : Application
         messages.AddHook(OnMessage);
         lastClipboardSequence = Native.GetClipboardSequenceNumber();
         listenerRegistered = Native.AddClipboardFormatListener(messages.Handle);
-        hotkeyRegistered = Native.RegisterHotKey(messages.Handle, Native.HotkeyId, 0x4002, 0x44);
+        hotkeyRegistered = Native.RegisterHotKey(messages.Handle, Native.HotkeyId, Native.NoRepeat | Native.ModControl, 0x44);
         if (!listenerRegistered)
             Notice("Windows не подключила отслеживание буфера. Перезапустите CopyManager.");
         if (!hotkeyRegistered)
@@ -182,27 +198,82 @@ internal sealed class Program : Application
             if (loaded && !exiting)
                 Dispatcher.InvokeAsync(Capture);
         }
-        else if (message == Native.HotkeyMessage && wParam == Native.HotkeyId)
+        else if (message == Native.HotkeyMessage)
         {
             handled = true;
-            var target = Native.GetForegroundWindow();
-            Dispatcher.InvokeAsync(() =>
+            if (wParam == Native.HotkeyId)
             {
-                if (window.IsVisible)
-                    window.Hide();
-                else
-                    Open(target);
-            });
+                var target = Native.GetForegroundWindow();
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (window.IsVisible)
+                        window.Hide();
+                    else
+                        Open(target);
+                });
+            }
+            else if (pickerKeysRegistered)
+                Dispatcher.InvokeAsync(() => HandlePickerShortcut((Key)(int)wParam));
         }
         return 0;
     }
 
     private void Open(nint target)
     {
-        if (pasting || exiting)
+        if (pasting || exiting || (target != 0 && Native.GetForegroundWindow() != target))
             return;
         pasteTarget = target;
+        if (target != 0)
+        {
+            foregroundHook = Native.WatchForeground(foregroundChanged);
+            if (foregroundHook != 0)
+            {
+                pickerKeysRegistered = true;
+                foreach (var (key, modifiers) in pickerKeys)
+                    Native.RegisterHotKey(messages.Handle, (int)key, modifiers, (uint)KeyInterop.VirtualKeyFromKey(key));
+            }
+        }
         window.Open(target != 0);
+        if (!window.IsVisible)
+            StopWatchingPicker();
+    }
+
+    private void OnForegroundChanged(nint hook, uint type, nint handle, int objectId, int childId, uint threadId, uint time)
+    {
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (window.IsVisible && !window.IsActive && Native.GetForegroundWindow() != pasteTarget)
+                window.Hide();
+        });
+    }
+
+    private void HandlePickerShortcut(Key key)
+    {
+        if (!pickerKeysRegistered || !window.IsVisible)
+            return;
+        if (Native.GetForegroundWindow() == pasteTarget)
+            window.HandleNavigation(key, key == Key.Delete ? ModifierKeys.Shift : ModifierKeys.None);
+        else
+            window.Hide();
+    }
+
+    private void StopWatchingPicker()
+    {
+        ReleasePickerKeys();
+        if (foregroundHook != 0)
+        {
+            Native.UnhookWinEvent(foregroundHook);
+            foregroundHook = 0;
+        }
+    }
+
+    private void ReleasePickerKeys()
+    {
+        if (!pickerKeysRegistered)
+            return;
+        pickerKeysRegistered = false;
+        foreach (var (key, _) in pickerKeys)
+            Native.UnregisterHotKey(messages.Handle, (int)key);
     }
 
     private async void Capture()
@@ -270,8 +341,9 @@ internal sealed class Program : Application
             return;
         pasting = true;
         var target = pasteTarget;
+        var pickerHadFocus = window.IsActive;
         window.Hide();
-        if (target != 0 && Native.IsWindow(target))
+        if (pickerHadFocus && target != 0 && Native.IsWindow(target))
             Native.SetForegroundWindow(target);
 
         try
@@ -383,6 +455,7 @@ internal sealed class Program : Application
     protected override void OnExit(ExitEventArgs args)
     {
         updateTimer?.Stop();
+        StopWatchingPicker();
         if (hotkeyRegistered)
             Native.UnregisterHotKey(messages.Handle, Native.HotkeyId);
         if (listenerRegistered)
